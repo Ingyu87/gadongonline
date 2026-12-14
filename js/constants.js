@@ -183,7 +183,7 @@ export const QUICK_LINKS = [
         color: "border-blue-400"
     },
     {
-        href: "https://drive.google.com/drive/folders/1atz5-d4yTPCDrGgRHRfgWdJ-2UsKY85p?usp=drive_link",
+        href: "https://drive.google.com/drive/folders/1AmowrjFP6tzU_f1X_9e15Sy0S1JcIS6m?usp=sharing",
         icon: "📂",
         title: "학교 구글 드라이브",
         desc: "공유 자료실",
