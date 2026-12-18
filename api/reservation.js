@@ -11,7 +11,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function app() {
   if (!admin.apps.length) {
     const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '{}');
-    admin.initializeApp({ credential: admin.credential.cert(sa) });
+    // 브라우저가 구독하는 Firestore와 같은 프로젝트에 예약을 기록한다.
+    admin.initializeApp({
+      credential: admin.credential.cert(sa),
+      projectId: process.env.VITE_FIREBASE_PROJECT_ID || sa.project_id || sa.projectId,
+    });
   }
   return admin;
 }
@@ -80,38 +84,52 @@ const actions = {
     const dup = await db.collection('reservations')
       .where('date', '==', date).where('space', '==', space).where('period', '==', period).limit(1).get();
     if (!dup.empty) throw new HttpError(409, `이미 예약된 시간입니다.\n${date} ${space} ${period}`);
-    const hashed = makePw(password);
-    const ref = await db.collection('reservations').add({
-      date, space, grade, classNum, period,
-      ...hashed,
-      createdAt: new Date().toISOString(),
-    });
-    return { ok: true, reservation: publicReservation(ref.id, { date, space, grade, classNum, period, createdAt: new Date().toISOString() }) };
+    // 기존 예약은 자동 ID라 위 조회가 필요하다. 신규 예약은 같은 시간에 한 건만 생성한다.
+    const slotId = crypto.createHash('sha256').update(JSON.stringify([date, space, period])).digest('hex');
+    const ref = db.collection('reservations').doc(slotId);
+    const record = { date, space, grade, classNum, period, createdAt: new Date().toISOString() };
+    const batch = db.batch();
+    batch.create(ref, record);
+    // 공개 예약표와 분리한 서버 전용 문서에 취소 비밀번호 검증값과 실패 횟수를 보관한다.
+    batch.create(db.collection('reservation_locks').doc(ref.id), makePw(password));
+    try {
+      await batch.commit();
+    } catch (error) {
+      if (error.code === 6) throw new HttpError(409, '이미 예약된 시간입니다.');
+      throw error;
+    }
+    return { ok: true, reservation: publicReservation(ref.id, record) };
   },
 
   async delete(a, db, body) {
     const id = String(body.id || body.reservationId || '');
     const password = String(body.password || '');
-    if (!id) throw new HttpError(400, '예약 정보가 없습니다.');
+    if (!id || id.includes('/') || id.startsWith('fixed-musical-')) throw new HttpError(400, '예약 정보가 없습니다.');
     assertPassword(password);
     const ref = db.collection('reservations').doc(id);
     const lockRef = db.collection('reservation_locks').doc(id);
-    const [doc, lock] = await Promise.all([ref.get(), lockRef.get()]);
-    if (!doc.exists) throw new HttpError(404, '이미 삭제된 예약입니다.');
-    const now = Date.now();
-    const lockedUntil = lock.exists ? (lock.get('lockedUntil') || 0) : 0;
-    if (lockedUntil > now) {
-      throw new HttpError(429, `비밀번호를 여러 번 틀렸어요. ${Math.ceil((lockedUntil - now) / 60000)}분 뒤에 다시 해 보세요.`);
-    }
-    const data = doc.data() || {};
-    if (!checkPw(password, data)) {
-      const fails = (lock.exists && lockedUntil <= now && lockedUntil !== 0 ? 0 : (lock.exists ? lock.get('fails') || 0 : 0)) + 1;
-      await lockRef.set(fails >= MAX_FAILS ? { fails: 0, lockedUntil: now + LOCK_MS } : { fails, lockedUntil: 0 });
-      if (fails >= MAX_FAILS) throw new HttpError(429, '비밀번호를 5번 틀려서 5분 동안 잠겼어요.');
-      throw new HttpError(401, `비밀번호가 일치하지 않습니다. (${fails}/${MAX_FAILS})`);
-    }
-    // 평문 비밀번호가 남아 있으면 삭제 전에 지우지만, 문서를 삭제하므로 별도 이전은 생략
-    await Promise.all([ref.delete(), lock.exists ? lockRef.delete() : null]);
+    const failure = await db.runTransaction(async tx => {
+      const [doc, lock] = await tx.getAll(ref, lockRef);
+      if (!doc.exists) throw new HttpError(404, '이미 취소된 예약입니다.');
+      const now = Date.now();
+      const state = lock.data() || {};
+      if (state.lockedUntil > now) {
+        throw new HttpError(429, `비밀번호를 여러 번 틀렸어요. ${Math.ceil((state.lockedUntil - now) / 60000)}분 뒤에 다시 해 보세요.`);
+      }
+      // 이전 버전에서 등록한 예약은 기존 문서의 검증값을 사용한다.
+      if (!checkPw(password, state.passwordHash ? state : doc.data())) {
+        const fails = (state.lockedUntil ? 0 : (state.fails || 0)) + 1;
+        const locked = fails >= MAX_FAILS;
+        tx.set(lockRef, locked ? { fails: 0, lockedUntil: now + LOCK_MS } : { fails, lockedUntil: 0 }, { merge: true });
+        // 실패 횟수가 반영된 뒤에만 클라이언트로 오류를 보낸다.
+        return locked
+          ? new HttpError(429, '비밀번호를 5번 틀려서 5분 동안 잠겼어요.')
+          : new HttpError(401, `비밀번호가 일치하지 않습니다. (${fails}/${MAX_FAILS})`);
+      }
+      tx.delete(ref);
+      tx.delete(lockRef);
+    });
+    if (failure) throw failure;
     return { ok: true };
   },
 
@@ -126,12 +144,12 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST만 허용됩니다.' });
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const fn = actions[body.action];
+    const fn = Object.hasOwn(actions, body.action) && actions[body.action];
     if (!fn) throw new HttpError(400, '알 수 없는 요청입니다.');
     const a = app();
     return res.status(200).json(await fn(a, a.firestore(), body, req));
   } catch (e) {
-    if (!(e instanceof HttpError)) console.error('reservation error:', e);
+    if (!(e instanceof HttpError)) console.error('reservation error:', e.code || e.name);
     return res.status(e.status || 500).json({ error: e instanceof HttpError ? e.message : '서버 오류가 발생했습니다.' });
   }
 }

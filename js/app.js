@@ -220,181 +220,147 @@ function updateTodayButton() {
 }
 
 // ===== 예약 관련 =====
-let currentTab = ROOMS[0];
+// 새로고침해도 같은 공간과 월을 보여 준다. 예약 내용과 비밀번호는 기록하지 않는다.
+const previousView = window.history.state?.reservationView;
+let currentTab = ROOMS.includes(previousView?.room) ? previousView.room : ROOMS[0];
 let selectedEventId = null;
 let selectedEventIsFixed = false;
-let currentResDate = new Date(VIRTUAL_TODAY);
+let currentResDate = new Date(previousView?.month ?? VIRTUAL_TODAY);
 let reservations = [];
 let fixedMusicalReservations = [];
-let firebaseUnsubscribe = null; // Firebase 실시간 리스너 해제 함수
-let firebaseApp = null;
 let db = null;
-const isFirebaseEnabled = true; // Firebase 활성화
+const isFirebaseEnabled = true; // D드라이브의 로컬 실행본에서만 false로 설정
+let fixedMusicalReady = false;
+let syncMessage = '';
+const readError = '학교 예약표를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.';
 
-// Firebase 초기화
-async function initializeFirebase() {
-    if (!isFirebaseEnabled) return;
-    
-    // Firebase SDK 로드 대기
-    let retries = 0;
-    while (typeof firebase === 'undefined' && retries < 50) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        retries++;
-    }
-    if (typeof firebase === 'undefined') {
-        console.log('Firebase SDK not loaded, using localStorage only');
-        return;
-    }
-    
+function showReservationStatus() {
+    const status = document.getElementById('reservationStatus');
+    if (!status) return;
+    const message = syncMessage || (currentTab === '뮤지컬실' && !fixedMusicalReady
+        ? '뮤지컬실 고정 일정을 불러오지 못했습니다. 새로고침 후 예약해 주세요.' : '');
+    status.textContent = message;
+    status.classList.toggle('hidden', !message);
+}
+
+// 공개 달력에 필요한 항목만 사용한다. 이전 예약의 비밀번호 등은 복사하지 않는다.
+function readCalendar(snapshot) {
+    const rows = [];
+    snapshot.forEach(doc => {
+        const { date, space, grade, classNum = '', period, createdAt } = doc.data();
+        if (![date, space, grade, classNum, period].every(value => typeof value === 'string')) return;
+        rows.push({ id: doc.id, date, space, grade, classNum, period, createdAt });
+    });
+    return rows;
+}
+
+function initializeFirebase() {
+    syncMessage = '학교 예약표를 불러오고 있습니다.';
     try {
-        // HTML에서 주입된 설정 또는 직접 설정
-        let firebaseConfig = window.firebaseConfig;
-        
-        // Vercel 환경 변수가 없으면 직접 설정 (Vercel은 런타임에 주입 불가)
-        // 실제로는 Vercel에서 환경 변수를 HTML에 주입해야 함
-        if (!firebaseConfig || !firebaseConfig.apiKey) {
-            // Vercel 환경 변수는 클라이언트에서 직접 접근 불가
-            // 대신 서버리스 함수를 통해 주입하거나, 빌드 타임에 주입해야 함
-            // 임시로 localStorage에서 가져오기 시도
-            const savedConfig = localStorage.getItem('firebaseConfig');
-            if (savedConfig) {
-                firebaseConfig = JSON.parse(savedConfig);
-            } else {
-                console.log('Firebase config not found, using localStorage only');
+        if (!window.firebase || !window.firebaseConfig?.apiKey) throw new Error(readError);
+        if (!firebase.apps?.length) firebase.initializeApp(window.firebaseConfig);
+        db = firebase.firestore();
+        db.collection('reservations').onSnapshot({ includeMetadataChanges: true }, snapshot => {
+            if (snapshot.metadata?.fromCache) {
+                syncMessage = '학교 예약표와 연결 중입니다. 최신 예약을 확인한 뒤 이용해 주세요.';
+                showReservationStatus();
                 return;
             }
-        }
-        
-        // 이미 초기화된 경우 체크
-        try {
-            firebaseApp = firebase.initializeApp(firebaseConfig);
-            db = firebase.firestore();
-            console.log('Firebase initialized successfully');
-        } catch (initError) {
-            if (initError.code === 'app/duplicate-app') {
-                // 이미 초기화된 경우 기존 인스턴스 사용
-                firebaseApp = firebase.app();
-                db = firebase.firestore();
-                console.log('Using existing Firebase instance');
-            } else {
-                throw initError;
-            }
-        }
-        // Firebase 초기화 후 실시간 동기화 설정
-        setupFirebaseRealtimeSync();
-    } catch (error) {
-        console.error('Firebase initialization error:', error);
-        console.log('Falling back to localStorage');
-    }
-}
-function isFirebaseReady() {
-    return isFirebaseEnabled && db !== null;
-}
-
-// Firebase 실시간 동기화 설정
-function setupFirebaseRealtimeSync() {
-    if (!isFirebaseReady()) return;
-    
-    // 기존 리스너 해제
-    if (firebaseUnsubscribe) {
-        firebaseUnsubscribe();
-        firebaseUnsubscribe = null;
-    }
-    
-    try {
-        // 실시간 리스너 설정
-        firebaseUnsubscribe = db.collection('reservations').onSnapshot(
-            async (snapshot) => {
-                const newReservations = [];
-                snapshot.forEach((doc) => {
-                    // doc.data()의 id(null)가 doc.id를 덮어쓰지 않도록 순서 변경
-                    newReservations.push({ ...doc.data(), id: doc.id });
-                });
-                reservations = newReservations;
-                console.log('Firebase 실시간 업데이트:', newReservations.length, '개 예약');
-                // 캘린더 다시 렌더링 (async로 처리)
-                await renderResCalendar(getCurrentTab());
-            },
-            async (error) => {
-                console.error('Firebase 실시간 동기화 오류:', error);
-                // 오류 발생 시 localStorage에서 로드
-                reservations = JSON.parse(localStorage.getItem('school_reservations') || '[]');
-                await renderResCalendar(getCurrentTab());
-            }
-        );
-        console.log('Firebase 실시간 동기화 활성화');
-    } catch (error) {
-        console.error('Firebase 실시간 동기화 설정 오류:', error);
+            syncMessage = '';
+            reservations = readCalendar(snapshot);
+            renderResCalendar();
+        }, () => {
+            syncMessage = readError;
+            showReservationStatus();
+        });
+    } catch {
+        syncMessage = readError;
+        showReservationStatus();
     }
 }
 
 async function getReservations() {
-    if (isFirebaseReady()) {
-        try {
-            const snapshot = await db.collection('reservations').get();
-            const reservations = [];
-            snapshot.forEach((doc) => {
-                // doc.data()의 id(null)가 doc.id를 덮어쓰지 않도록 순서 변경
-                reservations.push({ ...doc.data(), id: doc.id });
-            });
-            return reservations;
-        } catch (error) {
-            console.error('Error fetching reservations from Firebase:', error);
-            return JSON.parse(localStorage.getItem('school_reservations') || '[]');
-        }
+    if (!isFirebaseEnabled) return JSON.parse(localStorage.getItem('school_reservations') || '[]');
+    // 중복 확인에는 반드시 서버에서 읽은 예약표를 쓴다.
+    try {
+        const snapshot = await db.collection('reservations').get({ source: 'server' });
+        return readCalendar(snapshot);
+    } catch {
+        throw new Error(readError);
     }
-    return JSON.parse(localStorage.getItem('school_reservations') || '[]');
 }
-async function saveReservation(reservation) {
-    // Firebase가 준비되지 않았으면 초기화 시도
-    if (!isFirebaseReady() && isFirebaseEnabled) {
-        await initializeFirebase();
+
+async function requestReservation(action, fields) {
+    const uncertain = '서버에서 ' + (action === 'create' ? '예약' : '취소') +
+        ' 결과를 확인하지 못했습니다. 다시 시도하기 전에 예약표를 새로고침해 주세요.';
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    let response, result;
+    try {
+        response = await fetch('/api/reservation', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, ...fields }),
+            signal: controller.signal
+        });
+        result = await response.json();
+    } catch {
+        throw new Error(uncertain);
+    } finally {
+        clearTimeout(timeout);
     }
-    
-    if (isFirebaseReady()) {
-        try {
-            // Firebase에 저장 (실시간 동기화가 자동으로 화면 업데이트)
-            await db.collection('reservations').add(reservation);
-            console.log('Firebase에 예약 저장 완료');
-            // 실시간 동기화가 있으면 자동으로 renderResCalendar가 호출되므로 여기서는 호출하지 않음
-            return;
-        } catch (error) {
-            console.error('Error saving reservation to Firebase:', error);
-            showAlert('Firebase 저장 실패. localStorage로 저장합니다.');
-        }
+    if (!response.ok || result?.ok !== true) {
+        throw new Error(response.status < 500 && result?.error ? result.error : uncertain);
     }
-    // Firebase가 없으면 localStorage 사용 (로컬 개발용)
-    const list = await getReservations();
-    list.push(reservation);
-    localStorage.setItem('school_reservations', JSON.stringify(list));
-    reservations = list; // 전역 변수 업데이트
-    await renderResCalendar(getCurrentTab());
+    if (action === 'create') {
+        const saved = result.reservation;
+        const keys = ['date', 'space', 'grade', 'classNum', 'period'];
+        if (!saved?.id || !keys.every(key => saved[key] === fields[key])) throw new Error(uncertain);
+    }
+    return result.reservation;
 }
-async function deleteReservation(reservationId) {
-    // Firebase가 준비되지 않았으면 초기화 시도
-    if (!isFirebaseReady() && isFirebaseEnabled) {
-        await initializeFirebase();
+
+async function saveReservation(fields) {
+    if (!isFirebaseEnabled) {
+        const list = await getReservations();
+        list.push({ ...fields, id: Date.now(), createdAt: new Date().toISOString() });
+        localStorage.setItem('school_reservations', JSON.stringify(list));
+        reservations = list;
+        return;
     }
-    
-    if (isFirebaseReady()) {
-        try {
-            // Firebase에서 삭제 (실시간 동기화가 자동으로 화면 업데이트)
-            await db.collection('reservations').doc(reservationId).delete();
-            console.log('Firebase에서 예약 삭제 완료:', reservationId);
-            // 실시간 동기화가 있으면 자동으로 renderResCalendar가 호출되므로 여기서는 호출하지 않음
-            return;
-        } catch (error) {
-            console.error('Error deleting reservation from Firebase:', error);
-            // Firebase 삭제 실패 시 localStorage로 폴백
-        }
-    }
-    // Firebase가 없으면 localStorage에서 삭제
-    const list = await getReservations();
-    const newList = list.filter(r => r.id !== reservationId);
-    localStorage.setItem('school_reservations', JSON.stringify(newList));
-    reservations = newList; // 전역 변수 업데이트
-    await renderResCalendar(getCurrentTab());
+    const saved = await requestReservation('create', fields);
+    // 실시간 알림이 API 응답보다 먼저 올 수도 있다.
+    if (!reservations.some(r => r.id === saved.id)) reservations.push(saved);
 }
+
+async function deleteReservation(id, password) {
+    if (isFirebaseEnabled) {
+        await requestReservation('delete', { id, password });
+    } else {
+        const list = await getReservations();
+        const target = list.find(r => r.id === id);
+        if (!target || target.password !== password) throw new Error('비밀번호가 일치하지 않습니다.');
+        localStorage.setItem('school_reservations', JSON.stringify(list.filter(r => r.id !== id)));
+    }
+    reservations = reservations.filter(r => r.id !== id);
+}
+
+async function runReservationAction(buttonId, label, action) {
+    const button = document.getElementById(buttonId);
+    if (button.disabled) return;
+    const text = button.textContent;
+    button.disabled = true;
+    button.textContent = label;
+    try {
+        await action();
+    } catch (error) {
+        showAlert(error.message || '예약표를 확인하고 다시 시도해 주세요.');
+    } finally {
+        button.disabled = false;
+        button.textContent = text;
+    }
+}
+
 function getCurrentTab() { return currentTab; }
 function setCurrentTab(tab) { currentTab = tab; }
 
@@ -447,7 +413,11 @@ function getReservationsForBookingCheck(space, allReservations) {
 }
 
 async function renderResCalendar(selectedTab) {
-    if (selectedTab) setCurrentTab(selectedTab);
+    if (selectedTab) {
+        setCurrentTab(selectedTab);
+        const reservationView = { room: selectedTab, month: currentResDate.getTime() };
+        history.replaceState({ ...history.state, reservationView }, '');
+    }
     const currentTab = getCurrentTab();
     const grid = document.getElementById('resCalendarGrid');
     const title = document.getElementById('resCalendarTitle');
@@ -458,11 +428,7 @@ async function renderResCalendar(selectedTab) {
     title.textContent = `${y}년 ${m + 1}월`;
     const firstDay = new Date(y, m, 1).getDay();
     const lastDate = new Date(y, m + 1, 0).getDate();
-    // reservations는 실시간 동기화로 자동 업데이트됨
-    // 하지만 초기 로드나 Firebase가 없을 경우 직접 로드
-    if (reservations.length === 0 || !isFirebaseReady()) {
-        reservations = await getReservations();
-    }
+    showReservationStatus();
     const mergedReservations =
         currentTab === "뮤지컬실"
             ? mergeMusicalReservations(fixedMusicalReservations, reservations)
@@ -518,16 +484,12 @@ async function renderResCalendar(selectedTab) {
             
             const gradeNum = evt.grade.replace('학년','');
             const classNumSimple = evt.classNum === '전체' ? '전' : evt.classNum.replace('반','');
-            const periodShort = evt.period.split('교시')[0].replace('점심시간', '점심').replace('방과후', '방과후');
-            
-            // 더 명확한 표시: "4-1 2교시" 형식
-            const periodText = evt.period.includes('교시') ? evt.period.split(' ')[0] : evt.period.replace('점심시간', '점심').replace('방과후', '방과후');
-            chip.innerHTML = `
-                <div style="font-size: 11px; line-height: 1.4; font-weight: 600;">
-                    ${gradeNum}-${classNumSimple} ${periodText}
-                </div>
-            `;
-            
+            const periodText = evt.period.includes('교시') ? evt.period.split(' ')[0] : evt.period.replace('점심시간', '점심');
+            const label = document.createElement('div');
+            label.style.cssText = 'font-size:11px;line-height:1.4;font-weight:600';
+            label.textContent = `${gradeNum}-${classNumSimple} ${periodText}`;
+            chip.appendChild(label);
+
             chip.onmouseenter = () => {
                 chip.style.backgroundColor = roomColor.hover;
                 chip.style.transform = 'scale(1.02)';
@@ -548,7 +510,7 @@ async function renderResCalendar(selectedTab) {
 }
 async function changeResMonth(delta) {
     if (delta === 0) currentResDate = new Date(VIRTUAL_TODAY);
-    else currentResDate.setMonth(currentResDate.getMonth() + delta);
+    else currentResDate.setMonth(currentResDate.getMonth() + delta, 1);
     await renderResCalendar(getCurrentTab());
 }
 function renderTabs() {
@@ -642,15 +604,26 @@ function closeReservationModal() {
     const resModal = document.getElementById('reservationModal');
     if (resModal) resModal.classList.add('hidden');
 }
-async function addReservation() {
+function addReservation() {
+    return runReservationAction('saveReservationBtn', '예약 확인 중…', submitReservation);
+}
+async function submitReservation() {
     const date = document.getElementById('resDate')?.value;
     const grade = document.getElementById('resGrade')?.value;
     const classNum = document.getElementById('resClass')?.value;
     const period = document.getElementById('resPeriod')?.value;
     const space = document.getElementById('resSpace')?.value;
     const password = document.getElementById('resPassword')?.value;
-    if (!date || !grade || !period || !password) {
+    if (!date || !space || !grade || !period || !password) {
         showAlert('모든 항목을 입력해주세요.');
+        return;
+    }
+    if (password.length < 4) {
+        showAlert('예약 비밀번호를 4~8자로 입력해 주세요.');
+        return;
+    }
+    if (space === '뮤지컬실' && !fixedMusicalReady) {
+        showAlert('뮤지컬실 고정 일정을 확인할 수 없습니다. 새로고침 후 예약해 주세요.');
         return;
     }
     const existing = await getReservations();
@@ -731,19 +704,12 @@ async function addReservation() {
     const hasNextWeek1 = samePattern.some(r => r.date === formatDateStr(nextWeek1));
     const hasNextWeek2 = samePattern.some(r => r.date === formatDateStr(nextWeek2));
     const isThreeConsecutive = (hasPrevWeek2 && hasPrevWeek1) || (hasPrevWeek1 && hasNextWeek1) || (hasNextWeek1 && hasNextWeek2);
-    if (isThreeConsecutive) {
-        showAlert(`⚠️ [알림] ${grade} ${classNum}이(가) ${space}를 3주 연속 같은 요일/시간에 예약합니다.\n\n🙏 다른 반을 배려해주세요!`);
-    }
-    
-    const newRes = {
-        id: isFirebaseEnabled ? null : Date.now(),
-        date: date, grade: grade, classNum: classNum, period: period, space: space, password: password,
-        createdAt: new Date().toISOString()
-    };
-    await saveReservation(newRes);
-    showAlert('✅ 예약이 완료되었습니다.');
+    await saveReservation({ date, grade, classNum, period, space, password });
+    const notice = isThreeConsecutive ? '\n같은 시간에 3주 연속 예약했습니다. 다음 주에는 다른 반을 배려해 주세요.' : '';
+    showAlert('✅ 예약이 완료되었습니다.' + notice);
     const passwordInput = document.getElementById('resPassword');
     if (passwordInput) passwordInput.value = '';
+    currentResDate = new Date(date + 'T12:00:00');
     setCurrentTab(space);
     renderTabs();
     await renderResCalendar(space);
@@ -756,19 +722,29 @@ function openDetailModal(evt) {
     const detailContent = document.getElementById('detailContent');
     const deleteBtn = document.getElementById('detailDeleteBtn');
     if (!detailModal || !detailContent) return;
-    detailContent.innerHTML = `
-        <div class="grid grid-cols-3 gap-3 text-sm">
-            <div class="text-gray-500">날짜</div>
-            <div class="col-span-2 font-bold">${evt.date}</div>
-            <div class="text-gray-500">공간</div>
-            <div class="col-span-2 font-bold text-school-green text-lg">${evt.space}</div>
-            <div class="text-gray-500">대상</div>
-            <div class="col-span-2">${evt.grade} ${evt.classNum}</div>
-            <div class="text-gray-500">시간</div>
-            <div class="col-span-2 font-medium">${evt.period}</div>
-        </div>
-        ${selectedEventIsFixed ? '<p class="mt-3 text-xs text-gray-500">※ 뮤지컬실 사용대장(CSV) 고정 일정입니다. 온라인 예약 삭제와 별개로 표시됩니다.</p>' : ''}
-    `;
+    const grid = document.createElement('div');
+    grid.className = 'grid grid-cols-3 gap-3 text-sm';
+    for (const [name, value, style] of [
+        ['날짜', evt.date, 'font-bold'],
+        ['공간', evt.space, 'font-bold text-school-green text-lg'],
+        ['대상', `${evt.grade} ${evt.classNum}`, ''],
+        ['시간', evt.period, 'font-medium']
+    ]) {
+        const label = document.createElement('div');
+        label.className = 'text-gray-500';
+        label.textContent = name;
+        const field = document.createElement('div');
+        field.className = 'col-span-2 ' + style;
+        field.textContent = value;
+        grid.append(label, field);
+    }
+    detailContent.replaceChildren(grid);
+    if (selectedEventIsFixed) {
+        const note = document.createElement('p');
+        note.className = 'mt-3 text-xs text-gray-500';
+        note.textContent = '뮤지컬실 사용대장에 등록된 고정 일정입니다. 변경하려면 담당자에게 문의해 주세요.';
+        detailContent.appendChild(note);
+    }
     if (deleteBtn) deleteBtn.classList.toggle('hidden', selectedEventIsFixed);
     detailModal.classList.remove('hidden');
 }
@@ -789,7 +765,10 @@ function closePasswordModal() {
     const passwordModal = document.getElementById('passwordModal');
     if (passwordModal) passwordModal.classList.add('hidden');
 }
-async function confirmDelete() {
+function confirmDelete() {
+    return runReservationAction('confirmDeleteBtn', '취소 확인 중…', submitDelete);
+}
+async function submitDelete() {
     if (!selectedEventId) {
         console.error('selectedEventId가 없습니다.');
         showAlert('삭제할 예약을 선택해주세요.');
@@ -803,41 +782,18 @@ async function confirmDelete() {
         return;
     }
     
-    const list = await getReservations();
-    const targetRes = list.find(r => r.id === selectedEventId);
-    if (!targetRes) {
-        showAlert('온라인 예약은 이미 삭제되었습니다.\n같은 시간에 보이는 항목이 있다면 사용대장 고정 일정입니다.');
-        closePasswordModal();
-        closeDetailModal();
-        await renderResCalendar(getCurrentTab());
+    const input = document.getElementById('deletePasswordInput');
+    if (!input.value) {
+        showAlert('예약할 때 정한 비밀번호를 입력해 주세요.');
         return;
     }
-    
-    const deletePasswordInput = document.getElementById('deletePasswordInput');
-    const inputPw = deletePasswordInput?.value || '';
-    const MASTER_KEY = '2026'; // 마스터키 (코드 내부에서만 사용)
-    
-    // 일반 비밀번호 또는 마스터키 확인
-    if (inputPw !== targetRes.password && inputPw !== MASTER_KEY) {
-        showAlert('비밀번호가 일치하지 않습니다.');
-        return;
-    }
-    
-    try {
-        await deleteReservation(selectedEventId);
-        selectedEventId = null; // 삭제 완료 후 초기화
-        showAlert('삭제되었습니다.');
-        closePasswordModal();
-        closeDetailModal();
-        // Firebase 실시간 동기화가 있으면 자동으로 업데이트되므로 여기서는 호출하지 않음
-        // Firebase가 없을 경우를 대비해 약간의 지연 후 렌더링
-        if (!isFirebaseReady()) {
-            await renderResCalendar(getCurrentTab());
-        }
-    } catch (error) {
-        console.error('삭제 중 오류:', error);
-        showAlert('삭제 중 오류가 발생했습니다.');
-    }
+    await deleteReservation(selectedEventId, input.value);
+    input.value = '';
+    selectedEventId = null;
+    closePasswordModal();
+    closeDetailModal();
+    await renderResCalendar();
+    showAlert('예약을 취소했습니다.');
 }
 
 // ===== 메인 초기화 =====
@@ -907,49 +863,22 @@ window.closeAlert = closeAlert;
 window.onload = async function() {
     console.log('앱 초기화 시작');
 
-    // 초기화는 "부분 실패해도 화면은 뜨게" 구성
+    renderQuickLinks();
+    initRooms();
+    renderTabs();
     try {
-        // 먼저 초기 데이터 로드 (Firebase 초기화 전)
-        reservations = await getReservations();
-        console.log('초기 예약 로드:', reservations.length, '개');
-    } catch (e) {
-        console.error('초기 예약 로드 실패:', e);
-        reservations = [];
+        if (isFirebaseEnabled) initializeFirebase();
+        else reservations = await getReservations();
+    } catch {
+        syncMessage = '이 브라우저에 저장된 예약을 불러오지 못했습니다.';
     }
-
     try {
-        // Firebase 초기화
-        await initializeFirebase();
-
-        // Firebase 초기화 후 실시간 동기화가 설정되어야 함
-        if (isFirebaseReady()) {
-            console.log('Firebase 준비 완료, 실시간 동기화 활성화됨');
-            // Firebase에서 최신 데이터 다시 로드
-            reservations = await getReservations();
-            console.log('Firebase에서 예약 로드:', reservations.length, '개');
-        } else {
-            console.log('Firebase 미사용, localStorage 사용 중');
-        }
-    } catch (e) {
-        console.error('Firebase 초기화 실패:', e);
+        fixedMusicalReservations = await window.loadFixedMusicalReservations();
+        fixedMusicalReady = true;
+    } catch {
+        fixedMusicalReady = false;
     }
-
-    try {
-        renderQuickLinks();
-        initRooms();
-        renderTabs();
-        // 뮤지컬실 CSV 기반 고정 예약 로드
-        if (typeof window.loadFixedMusicalReservations === 'function') {
-            try {
-                fixedMusicalReservations = await window.loadFixedMusicalReservations();
-            } catch (e) {
-                fixedMusicalReservations = [];
-            }
-        }
-        await renderResCalendar(ROOMS[0]);
-    } catch (e) {
-        console.error('캘린더 렌더링 실패:', e);
-    }
+    await renderResCalendar();
 
     try {
         fetchLunch();
