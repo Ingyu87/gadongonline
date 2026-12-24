@@ -607,6 +607,16 @@ function closeReservationModal() {
 function addReservation() {
     return runReservationAction('saveReservationBtn', '예약 확인 중…', submitReservation);
 }
+function periodBounds(period){
+    const intervals={'09:00':[540,580],'09:50':[590,630],'10:40':[640,680],'11:20':[680,730],
+        '11:30':[690,730],'12:10':[730,period.startsWith('점심')?780:770],
+        '13:00':[780,820],'13:50':[830,870]};
+    return intervals[String(period).match(/\d{2}:\d{2}/)?.[0]] || null;
+}
+function periodsOverlap(a,b){
+    const x=periodBounds(a),y=periodBounds(b);
+    return a===b||Boolean(x&&y&&x[0]<y[1]&&y[0]<x[1]);
+}
 async function submitReservation() {
     const date = document.getElementById('resDate')?.value;
     const grade = document.getElementById('resGrade')?.value;
@@ -630,16 +640,16 @@ async function submitReservation() {
     const booked = getReservationsForBookingCheck(space, existing);
 
     // 1. 같은 장소, 같은 날짜, 같은 시간 중복 체크 (뮤지컬실은 CSV 고정 일정 포함)
-    const isDuplicate = booked.some(r => r.date === date && r.space === space && r.period === period);
+    const isDuplicate = booked.some(r => r.date === date && r.space === space && periodsOverlap(r.period,period));
     if (isDuplicate) {
         showAlert(`🚫 [예약 실패] 이미 예약된 시간입니다.\n${date} ${space} ${period}`);
         return;
     }
     
     // 2. 같은 학년반이 같은 날짜, 같은 시간에 다른 장소를 이미 예약한 경우 막기
-    const sameClassSameTime = existing.some(r => 
+    const sameClassSameTime = [...existing,...fixedMusicalReservations].some(r => 
         r.date === date && 
-        r.period === period && 
+        periodsOverlap(r.period,period) && 
         r.grade === grade && 
         r.classNum === classNum && 
         r.space !== space
@@ -668,7 +678,7 @@ async function submitReservation() {
     // 같은 학년반이 같은 장소, 같은 요일, 같은 시간에 예약한 내역 찾기
     const samePattern = existing.filter(r => 
         r.space === space && 
-        r.period === period && 
+        periodsOverlap(r.period,period) && 
         r.grade === grade && 
         r.classNum === classNum
     );

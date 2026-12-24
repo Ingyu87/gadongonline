@@ -67,6 +67,16 @@ async function migratePlaintext(db) {
   return n;
 }
 
+function periodBounds(period){
+    const intervals={'09:00':[540,580],'09:50':[590,630],'10:40':[640,680],'11:20':[680,730],
+        '11:30':[690,730],'12:10':[730,period.startsWith('점심')?780:770],
+        '13:00':[780,820],'13:50':[830,870]};
+    return intervals[String(period).match(/\d{2}:\d{2}/)?.[0]] || null;
+}
+function periodsOverlap(a,b){
+    const x=periodBounds(a),y=periodBounds(b);
+    return a===b||Boolean(x&&y&&x[0]<y[1]&&y[0]<x[1]);
+}
 const actions = {
   async create(a, db, body) {
     const date = String(body.date || '').trim();
@@ -81,23 +91,23 @@ const actions = {
       throw new HttpError(400, '입력값이 너무 깁니다.');
     }
     assertPassword(password);
-    const dup = await db.collection('reservations')
-      .where('date', '==', date).where('space', '==', space).where('period', '==', period).limit(1).get();
-    if (!dup.empty) throw new HttpError(409, `이미 예약된 시간입니다.\n${date} ${space} ${period}`);
-    // 기존 예약은 자동 ID라 위 조회가 필요하다. 신규 예약은 같은 시간에 한 건만 생성한다.
+    if(!periodBounds(period)&&period!=='방과후')throw new HttpError(400,'예약할 시간을 다시 골라 주세요.');
     const slotId = crypto.createHash('sha256').update(JSON.stringify([date, space, period])).digest('hex');
     const ref = db.collection('reservations').doc(slotId);
     const record = { date, space, grade, classNum, period, createdAt: new Date().toISOString() };
-    const batch = db.batch();
-    batch.create(ref, record);
-    // 공개 예약표와 분리한 서버 전용 문서에 취소 비밀번호 검증값과 실패 횟수를 보관한다.
-    batch.create(db.collection('reservation_locks').doc(ref.id), makePw(password));
-    try {
-      await batch.commit();
-    } catch (error) {
-      if (error.code === 6) throw new HttpError(409, '이미 예약된 시간입니다.');
-      throw error;
-    }
+    const guard=db.collection('reservation_locks').doc('day-'+date);
+    await db.runTransaction(async tx=>{
+      await tx.get(guard);
+      const day=await tx.get(db.collection('reservations').where('date','==',date));
+      const conflict=day.docs.some(doc=>{
+        const r=doc.data();
+        return periodsOverlap(r.period,period) && (r.space===space || (classNum && r.grade===grade && r.classNum===classNum));
+      });
+      if(conflict)throw new HttpError(409,'시간이 겹치는 예약이 있습니다. 다른 시간을 골라 주세요.');
+      tx.create(ref,record);
+      tx.create(db.collection('reservation_locks').doc(ref.id),makePw(password));
+      tx.set(guard,{changedAt:Date.now()});
+    });
     return { ok: true, reservation: publicReservation(ref.id, record) };
   },
 

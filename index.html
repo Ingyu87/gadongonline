@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>서울가동초등학교 교무업무 대시보드 (2025)</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <title>서울가동초등학교 교무업무지원</title>
+    <link rel="stylesheet" href="utilities.css">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
     <style>
 body { 
@@ -287,7 +287,7 @@ body {
             measurementId: "YOUR_FIREBASE_MEASUREMENT_ID"
         };
     </script>
-</head>
+<link rel="stylesheet" href="dashboard.css"></head>
 <body class="text-gray-800 bg-gray-50 pb-20">
     <header class="bg-white border-b-4 border-school-green shadow-sm sticky top-0 z-40">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
@@ -314,13 +314,13 @@ body {
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <!-- 1. 급식 위젯 -->
-        <div class="bg-white rounded-xl shadow-sm p-6 mb-8 border-l-4 border-school-green flex items-center gap-6">
+        <div class="lunch-card bg-white rounded-xl shadow-sm p-6 mb-8 border-l-4 border-school-green flex items-center gap-6">
             <div class="bg-green-100 p-4 rounded-full text-3xl">🍱</div>
             <div class="flex-grow">
                 <div class="flex items-center gap-2 mb-1">
-                    <button onclick="changeLunchDate(-1)" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-500">◀</button>
+                    <button aria-label="전날 급식" onclick="changeLunchDate(-1)" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-500">◀</button>
                     <h2 class="text-lg font-bold text-gray-800" id="lunch-date-display">오늘의 급식</h2>
-                    <button onclick="changeLunchDate(1)" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-500">▶</button>
+                    <button aria-label="다음 날 급식" onclick="changeLunchDate(1)" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-500">▶</button>
                     <button onclick="resetLunchDate()" id="today-button" class="ml-2 px-2 py-1 text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-600 rounded">오늘</button>
                 </div>
                 <p id="lunch-menu" class="text-gray-600 mt-1 text-lg font-medium leading-relaxed break-keep">데이터를 불러오는 중...</p>
@@ -485,6 +485,6 @@ body {
     <!-- 모든 JavaScript를 인라인으로 포함 (원본과 동일하게 작동) -->
     <script src="js/musical-data.js"></script>
     <script src="js/app.js?v=20261218-reservations"></script>
-</body>
+<footer class="classroom-footer"><span>© 2026 Ingyu's AI World. All rights reserved.</span><nav aria-label="서비스 안내"><a href="/terms.html" target="_blank" rel="noopener">이용약관</a><a href="/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a><a href="/terms.html#school" target="_blank" rel="noopener">학운위 자료</a></nav></footer></body>
 </html>
 

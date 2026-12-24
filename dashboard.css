@@ -1,0 +1,20 @@
+
+
+.classroom-footer{width:100%;padding:12px 10px;display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:6px 18px;color:#46576d;background:#fffffff2;text-align:center;font:normal 12px/1.55 'Noto Sans KR',sans-serif;z-index:4}
+.classroom-footer nav{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.classroom-footer nav a{font-weight:600;color:#254c5e;text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:3px solid #e98a2a;outline-offset:3px}
+h1,h2,h3,button,p,label{word-break:keep-all;overflow-wrap:anywhere}
+input,textarea,button,select{max-width:100%}button{touch-action:manipulation}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.chapter-art{display:block;width:min(240px,60%);height:auto;margin:0 auto 18px}
+
+body{background:#eff5f3;padding-bottom:0!important}
+header{border-bottom:1px solid #c6dbd8}
+header h1{letter-spacing:-.05em;color:#113e3d!important}
+.dashboard-card{border:1px solid #d6e5df;box-shadow:0 3px 14px #12383208;border-radius:16px}
+.bg-school-green{background:#176855}.text-school-green{color:#135f50}
+#resCalendarGrid{grid-template-columns:repeat(7,minmax(0,1fr))}
+@media(max-width:700px){header h1{font-size:18px!important}.dashboard-card{padding:12px}#resCalendarGrid>*{min-width:0;overflow-wrap:anywhere}#resCalendarGrid button{font-size:11px;padding:2px}#reservationModal>div{max-height:96dvh;overflow-y:auto}body{overflow-wrap:anywhere}}
+
+@media(max-width:620px){.lunch-card{padding:12px!important;gap:0!important;margin-bottom:16px!important}.lunch-card>div:first-child{display:none}.lunch-card>.flex-grow>div{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;gap:0}.lunch-card button{width:40px;height:40px}.lunch-card #today-button{grid-column:1/-1;width:100%;height:36px;margin:2px 0}.lunch-card #lunch-date-display{font-size:16px;line-height:1.3;text-align:center}.lunch-card #lunch-menu{font-size:15px;text-align:center;margin-top:10px}#quickLinks{gap:9px}}
