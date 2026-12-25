@@ -1,10 +1,9 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // 캘린더는 공개 읽기. 비밀번호/해시는 문서에 평문으로 두지 않음(서버 API가 해시만 저장).
-    // 생성·수정·삭제는 클라이언트에서 금지. /api/reservation 이 Admin SDK로만 처리.
+    // 예약 현황은 월별 조회량을 제한하는 서버에서만 읽습니다.
     match /reservations/{reservationId} {
-      allow read: if true;
+      allow read: if false;
       allow create, update, delete: if false;
     }
     match /{document=**} {
