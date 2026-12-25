@@ -1,7 +1,6 @@
 import { ROOMS, TIME_OPTIONS } from './constants.js';
 import { showAlert } from './utils.js';
 import { renderResCalendar } from './calendar.js';
-import { isFirebaseReady, getFirestore } from './firebase-init.js';
 import { isFirebaseEnabled } from './config.js';
 
 let currentTab = ROOMS[0];
@@ -24,34 +23,19 @@ export function setCurrentTab(tab) {
 /**
  * 예약 목록 가져오기 (로컬스토리지 또는 Firebase)
  */
-export async function getReservations() {
-    if (isFirebaseReady()) {
-        try {
-            const db = getFirestore();
-            const snapshot = await db.collection('reservations').get();
-            
-            const reservations = [];
-            snapshot.forEach((doc) => {
-                const data = doc.data() || {};
-                reservations.push({
-                    id: doc.id,
-                    date: data.date,
-                    space: data.space,
-                    grade: data.grade,
-                    classNum: data.classNum,
-                    period: data.period,
-                    createdAt: data.createdAt
-                });
-            });
-            
-            return reservations;
-        } catch (error) {
-            console.error('Error fetching reservations from Firebase:', error);
-            // Firebase 오류 시 localStorage로 폴백
-            return JSON.parse(localStorage.getItem('school_reservations') || '[]');
+let lastMonth;
+export async function getReservations(month = lastMonth || new Date().toISOString().slice(0,7)) {
+    if (isFirebaseEnabled) {
+        lastMonth=month;
+        const res=await fetch('/api/reservation',{
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'list',month})
+        });
+        const result=await res.json();
+        if (!res.ok || !result?.ok || !Array.isArray(result.reservations)) {
+            throw new Error(result?.error || '예약표를 불러오지 못했습니다.');
         }
+        return result.reservations;
     }
-    
     // localStorage 사용
     return JSON.parse(localStorage.getItem('school_reservations') || '[]');
 }
@@ -60,7 +44,7 @@ export async function getReservations() {
  * 예약 저장 (로컬스토리지 또는 Firebase)
  */
 async function saveReservation(reservation) {
-    if (isFirebaseReady()) {
+    if (isFirebaseEnabled) {
         try {
             const res = await fetch('/api/reservation', {
                 method: 'POST',
@@ -91,7 +75,7 @@ async function saveReservation(reservation) {
  * 예약 삭제
  */
 async function deleteReservation(reservationId, password) {
-    if (isFirebaseReady()) {
+    if (isFirebaseEnabled) {
         try {
             const res = await fetch('/api/reservation', {
                 method: 'POST',
@@ -230,7 +214,7 @@ export async function addReservation() {
         return;
     }
 
-    const existing = await getReservations();
+    const existing = await getReservations(date.slice(0,7));
     const isDuplicate = existing.some(r => 
         r.date === date && 
         r.space === space && 

@@ -228,7 +228,7 @@ let selectedEventIsFixed = false;
 let currentResDate = new Date(previousView?.month ?? VIRTUAL_TODAY);
 let reservations = [];
 let fixedMusicalReservations = [];
-let db = null;
+
 const isFirebaseEnabled = true; // D드라이브의 로컬 실행본에서만 false로 설정
 let fixedMusicalReady = false;
 let syncMessage = '';
@@ -244,54 +244,50 @@ function showReservationStatus() {
 }
 
 // 공개 달력에 필요한 항목만 사용한다. 이전 예약의 비밀번호 등은 복사하지 않는다.
-function readCalendar(snapshot) {
-    const rows = [];
-    snapshot.forEach(doc => {
-        const { date, space, grade, classNum = '', period, createdAt } = doc.data();
-        if (![date, space, grade, classNum, period].every(value => typeof value === 'string')) return;
-        rows.push({ id: doc.id, date, space, grade, classNum, period, createdAt });
-    });
-    return rows;
-}
 
-function initializeFirebase() {
-    syncMessage = '학교 예약표를 불러오고 있습니다.';
-    try {
-        if (!window.firebase || !window.firebaseConfig?.apiKey) throw new Error(readError);
-        if (!firebase.apps?.length) firebase.initializeApp(window.firebaseConfig);
-        db = firebase.firestore();
-        db.collection('reservations').onSnapshot({ includeMetadataChanges: true }, snapshot => {
-            if (snapshot.metadata?.fromCache) {
-                syncMessage = '학교 예약표와 연결 중입니다. 최신 예약을 확인한 뒤 이용해 주세요.';
-                showReservationStatus();
-                return;
-            }
-            syncMessage = '';
-            reservations = readCalendar(snapshot);
-            renderResCalendar();
-        }, () => {
-            syncMessage = readError;
-            showReservationStatus();
-        });
-    } catch {
-        syncMessage = readError;
-        showReservationStatus();
-    }
+const calendarCache = new Map();
+let loadSequence = 0;
+function monthKey(date = currentResDate) {
+    return String(date.getFullYear()) + '-' + String(date.getMonth()+1).padStart(2,'0');
 }
-
-async function getReservations() {
+async function getReservations(force = false) {
     if (!isFirebaseEnabled) return JSON.parse(localStorage.getItem('school_reservations') || '[]');
-    // 중복 확인에는 반드시 서버에서 읽은 예약표를 쓴다.
-    try {
-        const snapshot = await db.collection('reservations').get({ source: 'server' });
-        return readCalendar(snapshot);
-    } catch {
-        throw new Error(readError);
+    const month = monthKey();
+    const old = calendarCache.get(month);
+    if (old && (old.pending || Date.now()-old.time < (force ? 10_000 : 60_000))) return old.result;
+    const row = { time:Date.now(), pending:true };
+    row.result = requestReservation('list',{month,refresh:force});
+    calendarCache.set(month,row);
+    for (const [key,item] of calendarCache) {
+        if (!item.pending && (Date.now()-item.time>60_000 || calendarCache.size>6)) calendarCache.delete(key);
     }
+    try { return await row.result; }
+    catch(error) { if (calendarCache.get(month)===row) calendarCache.delete(month); throw error; }
+    finally { row.pending=false; }
 }
-
+async function loadMonth(force = false) {
+    const sequence = ++loadSequence;
+    syncMessage = '예약표를 불러오고 있습니다.';
+    showReservationStatus();
+    if (isFirebaseEnabled) document.getElementById('resCalendarGrid')?.replaceChildren();
+    try {
+        const list = await getReservations(force);
+        if (sequence!==loadSequence) return;
+        reservations = list;
+        syncMessage = '';
+    } catch (error) {
+        if (sequence!==loadSequence) return;
+        reservations = [];
+        syncMessage = error.message || readError;
+    }
+    await renderResCalendar(getCurrentTab());
+}
+async function refreshCalendar() {
+    if (syncMessage==='예약표를 불러오고 있습니다.') return;
+    await loadMonth(true);
+}
 async function requestReservation(action, fields) {
-    const uncertain = '서버에서 ' + (action === 'create' ? '예약' : '취소') +
+    const uncertain = action==='list' ? readError : '서버에서 ' + (action === 'create' ? '예약' : '취소') +
         ' 결과를 확인하지 못했습니다. 다시 시도하기 전에 예약표를 새로고침해 주세요.';
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
@@ -310,14 +306,18 @@ async function requestReservation(action, fields) {
         clearTimeout(timeout);
     }
     if (!response.ok || result?.ok !== true) {
-        throw new Error(response.status < 500 && result?.error ? result.error : uncertain);
+        throw new Error((response.status < 500 || response.status === 503) && result?.error ? result.error : uncertain);
     }
     if (action === 'create') {
         const saved = result.reservation;
         const keys = ['date', 'space', 'grade', 'classNum', 'period'];
         if (!saved?.id || !keys.every(key => saved[key] === fields[key])) throw new Error(uncertain);
     }
-    return result.reservation;
+    if (action==='list') {
+        if (!Array.isArray(result.reservations)) throw new Error(readError);
+        return result.reservations;
+    }
+    return result;
 }
 
 async function saveReservation(fields) {
@@ -328,14 +328,18 @@ async function saveReservation(fields) {
         reservations = list;
         return;
     }
-    const saved = await requestReservation('create', fields);
+    const result = await requestReservation('create', fields);
+    const saved = result.reservation;
+    calendarCache.delete(fields.date.slice(0,7));
     // 실시간 알림이 API 응답보다 먼저 올 수도 있다.
     if (!reservations.some(r => r.id === saved.id)) reservations.push(saved);
+    return result.thirdWeek === true;
 }
 
 async function deleteReservation(id, password) {
     if (isFirebaseEnabled) {
         await requestReservation('delete', { id, password });
+        calendarCache.clear();
     } else {
         const list = await getReservations();
         const target = list.find(r => r.id === id);
@@ -511,7 +515,7 @@ async function renderResCalendar(selectedTab) {
 async function changeResMonth(delta) {
     if (delta === 0) currentResDate = new Date(VIRTUAL_TODAY);
     else currentResDate.setMonth(currentResDate.getMonth() + delta, 1);
-    await renderResCalendar(getCurrentTab());
+    await loadMonth();
 }
 function renderTabs() {
     const container = document.getElementById('roomTabs');
@@ -552,7 +556,8 @@ function renderTabs() {
         btn.onclick = async () => {
             setCurrentTab(room);
             renderTabs();
-            await renderResCalendar(room);
+            if (!loadSequence) await loadMonth();
+            else await renderResCalendar(room);
             const resSpaceSelect = document.getElementById('resSpace');
             if (resSpaceSelect) resSpaceSelect.value = room;
         };
@@ -636,7 +641,8 @@ async function submitReservation() {
         showAlert('뮤지컬실 고정 일정을 확인할 수 없습니다. 새로고침 후 예약해 주세요.');
         return;
     }
-    const existing = await getReservations();
+    // Server checks live conflicts and recurring reservations in the write transaction.
+    const existing = isFirebaseEnabled ? [] : await getReservations();
     const booked = getReservationsForBookingCheck(space, existing);
 
     // 1. 같은 장소, 같은 날짜, 같은 시간 중복 체크 (뮤지컬실은 CSV 고정 일정 포함)
@@ -703,7 +709,7 @@ async function submitReservation() {
         }
         return false;
     };
-    if (hasFourConsecutive()) {
+    if (!isFirebaseEnabled && hasFourConsecutive()) {
         showAlert(`🚫 [예약 불가] ${grade} ${classNum}은(는) ${space}를 같은 요일/시간에 이미 4주 연속 예약되어 있습니다.\n다음 달부터 다시 예약해 주세요.`);
         return;
     }
@@ -714,15 +720,17 @@ async function submitReservation() {
     const hasNextWeek1 = samePattern.some(r => r.date === formatDateStr(nextWeek1));
     const hasNextWeek2 = samePattern.some(r => r.date === formatDateStr(nextWeek2));
     const isThreeConsecutive = (hasPrevWeek2 && hasPrevWeek1) || (hasPrevWeek1 && hasNextWeek1) || (hasNextWeek1 && hasNextWeek2);
-    await saveReservation({ date, grade, classNum, period, space, password });
-    const notice = isThreeConsecutive ? '\n같은 시간에 3주 연속 예약했습니다. 다음 주에는 다른 반을 배려해 주세요.' : '';
+    const serverWarning = await saveReservation({ date, grade, classNum, period, space, password });
+    const notice = (isFirebaseEnabled ? serverWarning : isThreeConsecutive) ? '\n같은 시간에 3주 연속 예약했습니다. 다음 주에는 다른 반을 배려해 주세요.' : '';
     showAlert('✅ 예약이 완료되었습니다.' + notice);
     const passwordInput = document.getElementById('resPassword');
     if (passwordInput) passwordInput.value = '';
+    const otherMonth = monthKey() !== date.slice(0,7);
     currentResDate = new Date(date + 'T12:00:00');
     setCurrentTab(space);
     renderTabs();
-    await renderResCalendar(space);
+    if (otherMonth || syncMessage) await loadMonth();
+    else await renderResCalendar(space);
     closeReservationModal();
 }
 function openDetailModal(evt) {
@@ -858,6 +866,7 @@ function setupModalCloseHandlers() {
 window.changeLunchDate = changeLunchDate;
 window.resetLunchDate = resetLunchDate;
 window.changeResMonth = changeResMonth;
+window.refreshCalendar = refreshCalendar;
 window.openReservationModal = openReservationModal;
 window.closeReservationModal = closeReservationModal;
 window.addReservation = addReservation;
@@ -877,18 +886,22 @@ window.onload = async function() {
     initRooms();
     renderTabs();
     try {
-        if (isFirebaseEnabled) initializeFirebase();
-        else reservations = await getReservations();
-    } catch {
-        syncMessage = '이 브라우저에 저장된 예약을 불러오지 못했습니다.';
-    }
-    try {
         fixedMusicalReservations = await window.loadFixedMusicalReservations();
         fixedMusicalReady = true;
     } catch {
         fixedMusicalReady = false;
     }
-    await renderResCalendar();
+    const calendar = document.getElementById('roomTabs');
+    if (!isFirebaseEnabled || !calendar || typeof IntersectionObserver==='undefined') {
+        loadMonth();
+    } else {
+        const onVisible = new IntersectionObserver(entries=>{
+            if (!entries.some(e=>e.isIntersecting)) return;
+            onVisible.disconnect();
+            if (!loadSequence) loadMonth();
+        },{rootMargin:'48px 0px'});
+        onVisible.observe(calendar);
+    }
 
     try {
         fetchLunch();

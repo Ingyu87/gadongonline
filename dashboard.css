@@ -40,3 +40,31 @@ body>main{padding-top:14px}
 @media(max-width:620px){body>header>div{height:56px}body>main{padding-top:8px}#quickLinks>a{padding:11px 8px;gap:4px}#quickLinks>a>span:last-child{display:none}#quickLinks>a h3{font-size:14px}#quickLinks>a p{font-size:12px}#quickLinks>a>div{gap:6px}#quickLinks>a>div>span{font-size:17px}.lunch-card{margin-bottom:10px!important}}
 
 #quickLinks>a:last-child:nth-child(4n+1){grid-column:1/-1}body>main.max-w-7xl{padding-top:12px!important}body>header>div.max-w-7xl{height:68px!important}@media(max-width:620px){body>header>div.max-w-7xl{height:54px!important}}
+
+/* Cover art */
+body{background:#eef4f0}
+body>header{background:#fffefa;border-bottom:1px solid #c9dbd1}
+body>main .lunch-card{isolation:isolate;position:relative;overflow:hidden;min-height:clamp(122px,15vh,218px);padding-right:33%;background:linear-gradient(103deg,#124d45 0%,#21665a 77%);border:0}
+body>main .lunch-card::after{content:"";position:absolute;z-index:-1;inset:0 0 0 65%;background:linear-gradient(90deg,#206459 0%,transparent 26%),url("/art/campus.webp") 72% 51%/cover no-repeat}
+body>main .lunch-card>.flex-grow{min-width:0}
+#quickLinks>a{transition:border-color .18s,background .18s,box-shadow .18s;border:1px solid #d8e7e1}
+#quickLinks>a:is(:hover,:focus-visible){border-color:#458873;background:#f6ffe7;box-shadow:0 4px 0 #b5d5c7}
+#quickLinks>a>div>span{display:grid;place-items:center;width:1.95em;aspect-ratio:1;border-radius:11px;background:#f1f5ee}
+@media(min-width:1100px) and (max-width:1340px){body>main .lunch-card{padding-right:30%}body>main .lunch-card::after{left:68%}body>main .lunch-card>.flex-grow{grid-template-columns:minmax(330px,.95fr) 1fr;gap:10px}}
+@media(max-width:1099px){body>main .lunch-card{padding-right:34%}body>main .lunch-card>div:first-child{display:none}}
+@media(max-width:840px){body>main .lunch-card{padding-right:31%}body>main .lunch-card::after{left:67%}}
+@media(max-width:620px){body>main .lunch-card{padding-top:clamp(84px,24vw,128px)!important;background:#18544d}body>main .lunch-card::after{inset:0 0 auto 0;height:clamp(88px,25vw,138px);background:linear-gradient(0deg,#18544d,transparent 28%),url("/art/campus.webp") 70% 45%/cover no-repeat}#quickLinks>a>div>span{width:1.4em;border-radius:7px}}
+@media(min-width:1100px){body>main .lunch-card>.flex-grow{grid-template-columns:max-content 1fr}body>main .lunch-card #lunch-date-display,body>main .lunch-card #today-button{white-space:nowrap}}
+@media(min-width:1100px) and (max-width:1240px){body>main .lunch-card>div:first-child{display:none}}
+#refreshMonth{display:inline-flex;align-items:center;justify-content:center;padding:8px 14px;min-height:40px;border-radius:999px;background:#f3faf3;color:#185647;border:1px solid #80b19d;font-size:14px;font-weight:700;white-space:nowrap}
+#refreshMonth:hover{background:#e4f4ea}
+@media(max-width:620px){#refreshMonth{width:auto;font-size:13px;padding-inline:10px}div:has(>#refreshMonth)>button{flex:1;min-width:0;justify-content:center}}
+@media(max-width:620px) {
+  #roomTabs{display:flex;flex-wrap:wrap;gap:6px;overflow:visible;padding:0;margin:0 0 12px}
+  #roomTabs .room-tab{display:flex;align-items:center;justify-content:center;flex:1 0 22%;padding:5px 3px;min-height:36px;border-radius:10px;font-size:12px;white-space:nowrap}
+  #roomTabs .room-tab:nth-child(n+5){flex-basis:29%}
+  div:has(>#resCalendarTitle){display:grid;grid-template-columns:1fr;gap:7px;padding:9px;margin-bottom:8px}
+  div:has(>#resCalendarTitle)>div{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
+  div:has(>#resCalendarTitle) button{padding:6px 2px;white-space:nowrap;min-height:36px}
+  #resCalendarTitle{font-size:17px;line-height:1.3;text-align:center}
+}

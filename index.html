@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>서울가동초등학교 교무업무지원</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="https://gadong-online.vercel.app/class-icon.png"><link rel="apple-touch-icon" href="https://gadong-online.vercel.app/class-icon.png"><meta property="og:title" content="교무업무지원 예약"><meta property="og:description" content="공간과 시간을 한눈에 보는 학교 예약표"><meta property="og:image" content="https://gadong-online.vercel.app/og.jpg?v=26art"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="교무업무지원 예약"><meta property="og:type" content="website"><meta property="og:url" content="https://gadong-online.vercel.app/"><meta property="og:site_name" content="인규AI월드"><meta property="og:locale" content="ko_KR"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="교무업무지원 예약"><meta name="twitter:description" content="공간과 시간을 한눈에 보는 학교 예약표"><meta name="twitter:image" content="https://gadong-online.vercel.app/og.jpg?v=26art"><meta name="twitter:image:alt" content="교무업무지원 예약"><title>서울가동초등학교 교무업무지원</title>
     <link rel="stylesheet" href="utilities.css">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
     <style>
@@ -266,9 +266,6 @@ body {
     }
 }
     </style>
-    <!-- Firebase SDK -->
-    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
     <!-- Firebase 환경 변수 주입 (Vercel) -->
     <script>
         // Vercel 환경 변수를 window 객체에 주입
@@ -340,6 +337,7 @@ body {
                     <p class="text-sm text-gray-500 mt-1">탭을 눌러 공간을 선택하고, <span class="font-bold text-school-green">날짜를 클릭</span>하여 예약하세요.</p>
                 </div>
                 <div class="flex gap-2">
+                    <button type="button" id="refreshMonth" onclick="refreshCalendar()">예약표 새로고침</button>
                     <button onclick="openReservationModal()" class="px-6 py-2 bg-school-green hover:bg-green-600 text-white font-bold rounded-full shadow-lg transition flex items-center gap-2">
                         <span>+ 예약하기</span>
                     </button>
@@ -484,7 +482,7 @@ body {
 
     <!-- 모든 JavaScript를 인라인으로 포함 (원본과 동일하게 작동) -->
     <script src="js/musical-data.js"></script>
-    <script src="js/app.js?v=20261218-reservations"></script>
+    <script src="js/app.js?v=20261225-month"></script>
 <footer class="classroom-footer"><span>© 2026 Ingyu's AI World. All rights reserved.</span><nav aria-label="서비스 안내"><a href="/terms.html" target="_blank" rel="noopener">이용약관</a><a href="/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a><a href="/terms.html#school" target="_blank" rel="noopener">학운위 자료</a></nav></footer></body>
 </html>
 
